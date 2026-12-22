@@ -1,0 +1,5 @@
+const $=id=>document.getElementById(id);
+const local=location.origin==='http://127.0.0.1:8765';
+$('crawl-note').textContent=local?'Enter an authorized website. Crawling may take several minutes.':'Automatic crawling requires the local Python server. Manual exports work on GitHub Pages.';
+$('crawl').disabled=!local;
+$('crawl').onclick=async()=>{if(!local)return;$('crawl').disabled=true;$('crawl-note').textContent='Crawling website…';try{const session=await fetch('/api/session').then(r=>r.json());const r=await fetch('/api/crawl',{method:'POST',headers:{'Content-Type':'application/json','X-Local-Token':session.token},body:JSON.stringify({url:$('domain').value,limit:Number($('limit').value)})});const data=await r.json();if(!r.ok)throw Error(data.error);$('urls').value=data.urls.join('\n');$('format').value='xml';$('urls').dispatchEvent(new Event('input'));if(data.urls.length)$('generate').click();$('crawl-note').textContent=data.urls.length+' eligible URLs found. Results are bounded, not guaranteed exhaustive.'}catch(e){$('crawl-note').textContent=e.message}finally{$('crawl').disabled=false}};
