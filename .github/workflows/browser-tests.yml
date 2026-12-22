@@ -1,0 +1,18 @@
+name: Browser smoke tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.58.2-noble
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --package-lock=false playwright@1.58.2
+      - run: |
+          node -e 'require("http").createServer((q,s)=>{const fs=require("fs");const p=q.url==="/"?"index.html":q.url.slice(1);if(!/^[a-zA-Z0-9_.-]+$/.test(p)){s.writeHead(404);return s.end()}fs.readFile(p,(e,d)=>{if(e){s.writeHead(404);return s.end()}s.setHeader("Content-Type",p.endsWith(".mjs")?"text/javascript":"text/html");s.end(d)})}).listen(8000,"127.0.0.1")' &
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8000/ >/dev/null && break; sleep 1; done
+          node browser-test.mjs
