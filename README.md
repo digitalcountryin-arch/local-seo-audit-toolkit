@@ -26,3 +26,7 @@ This is a preview, not a production crawler or search ranking predictor. Sitemap
 ## Contributing
 
 See CONTRIBUTING.md, USAGE.md, WEBSITE_AUDIT.md and SITE_CHECKS.md. Contributions and reproducible bug reports are welcome. See LICENSE for licensing terms.
+
+## Bounded link checking
+
+Run `python3 crawl.py https://example.com --limit 10` for authorized sites. See CRAWL.md. This checks links from one page, not a recursive crawl.
