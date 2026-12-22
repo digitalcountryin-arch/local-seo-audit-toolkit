@@ -1,10 +1,14 @@
 """Audit a public website from a trusted local command line."""
 import argparse
 import json
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlsplit
 from seo_audit import audit
 from schema_audit import inspect_schema
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -14,7 +18,7 @@ def main():
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
         parser.error("Supply an HTTP(S) URL without credentials")
     try:
-        with urlopen(Request(args.url, headers={"User-Agent": "DigitalCountrySEOAudit/0.1"}), timeout=15) as response:
+        with build_opener(NoRedirect()).open(Request(args.url, headers={"User-Agent": "DigitalCountrySEOAudit/0.1"}), timeout=15) as response:
             if response.headers.get_content_type() != "text/html":
                 parser.error("Expected an HTML response")
             raw = response.read(2_000_001)
