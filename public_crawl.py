@@ -1,10 +1,12 @@
-"""Experimental crawler core; not exposed as a public API."""
+"""Bounded HTTPS crawl with explicit origin and robots policy."""
 from collections import deque
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit, urldefrag
 from urllib.robotparser import RobotFileParser
 from time import monotonic, sleep
-from public_fetch import fetch_public
+from public_fetch import fetch_public, validate_url
+from http.client import HTTPException
+from hashlib import sha256
 
 class Page(HTMLParser):
     def __init__(self):
@@ -30,15 +32,13 @@ class Page(HTMLParser):
 def discover(start,limit=20,progress=None,fetch=fetch_public):
     if type(limit) is not int or not 1<=limit<=30:
         raise ValueError("Limit must be 1-30")
-    p=urlsplit(start)
-    if p.scheme!="https" or not p.hostname or p.username is not None or p.password is not None or p.port not in (None,443) or p.fragment:
-        raise ValueError("Public HTTPS required")
+    p=validate_url(start)
     origin="https://"+p.netloc
     def same(raw,base):
         try:
             u=urldefrag(urljoin(base,raw))[0]
-            q=urlsplit(u)
-            return u if q.scheme=="https" and q.netloc==p.netloc and len(u)<=2048 else None
+            q=validate_url(u)
+            return u if q.netloc==p.netloc else None
         except ValueError:
             return None
     status,_,body=fetch(origin+"/robots.txt")
@@ -56,6 +56,7 @@ def discover(start,limit=20,progress=None,fetch=fetch_public):
     queue=deque([start])
     seen={start}
     rows=[]
+    fingerprints={}
     deadline=monotonic()+45
     while queue and len(rows)<limit and monotonic()+delay<deadline:
         u=queue.popleft()
@@ -70,6 +71,10 @@ def discover(start,limit=20,progress=None,fetch=fetch_public):
                 row["status"]=status
                 if 300<=status<400:
                     row.update(reason="redirect",location=h.get("location"))
+                    target=same(h.get("location"),u) if h.get("location") else None
+                    if target and target not in seen and len(seen)<limit*5:
+                        seen.add(target)
+                        queue.append(target)
                 elif status!=200:
                     row["reason"]="http_error"
                 elif "text/html" not in h.get("content-type","").lower():
@@ -80,12 +85,17 @@ def discover(start,limit=20,progress=None,fetch=fetch_public):
                     canonical=same(page.canonical,u) if page.canonical else u
                     noindex=page.noindex or "noindex" in h.get("x-robots-tag","").lower()
                     row.update(canonical=canonical,noindex=noindex,included=not noindex and canonical==u,images=list(dict.fromkeys(filter(None,(same(x,u) for x in page.images))))[:100],videos=list(dict.fromkeys(filter(None,(same(x,u) for x in page.videos))))[:20])
+                    digest=sha256(body).hexdigest()
+                    if digest in fingerprints:
+                        row["duplicate_of"]=fingerprints[digest]
+                    else:
+                        fingerprints[digest]=u
                     for link in page.links:
                         v=same(link,u)
                         if v and v not in seen and len(seen)<limit*5:
                             seen.add(v)
                             queue.append(v)
-            except (OSError,ValueError):
+            except (OSError,ValueError,HTTPException):
                 row["reason"]="fetch_error"
         rows.append(row)
         if progress:
